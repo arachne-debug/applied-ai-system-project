@@ -89,6 +89,10 @@ Other filter-bubble effects I found:
 - **The high-energy cluster is a default.** When labels match nothing, the system falls back to the same loud songs (*Gym Hero* appeared in 7 of 9 test profiles).
 - **Acoustic preference is all-or-nothing in the `Recommender` class.** `likes_acoustic` maps to a target of exactly 1.0 or 0.0, so someone who likes "somewhat acoustic" music cannot express that.
 
+### Misuse and Safeguards
+
+The system could be misused to promote selected artists while presenting the ranking as objective, or to infer a person's identity or traits from their music preferences. It has no evidence for those inferences and should not be used for artist payment, access, profiling, or other consequential decisions. The current safeguards are visible score reasons, citations, unknown-label and weak-match warnings, conservative confidence scoring, and a local fixed catalog with no user-history collection. Before any real deployment, I would require clear disclosure of ranking criteria, artist-level exposure monitoring, broader and more representative data, data minimization, and human review; these measures would reduce risk but not prove fairness.
+
 ---
 
 ## 7. Evaluation  
@@ -102,7 +106,9 @@ I ran `python -m src.main` with nine profiles (full output is in the README):
 
 For each one I checked whether the #1 song is one I would have picked by hand, whether the "reasons" explain the ranking, and whether anything broke (negative scores, crashes, ignored inputs).
 
-### What surprised me
+### What Surprised Me About Reliability
+
+The most important surprise was that explanation validation and recommendation quality are different checks. All 60 explanations in the profile evaluation passed validation, yet the agent's intervention made exposure less even (Gini 0.37 to 0.40) and reduced label hit rate (0.52 to 0.45). The conflicting profile's reliability improved from 0.56 to 0.73 after switching modes, but that score measures fit to the system's rules, not user satisfaction. Unknown labels correctly drove reliability to 0.00, while the recommender still returned five weak matches. Passing tests and valid citations do not establish that a recommendation is good for a listener.
 
 - The standard profiles all gave the #1 song I expected, but the **Conflicting** profile showed that labels always overpower numbers: the quiet *Winter Cathedral* beat every loud song.
 - *Gym Hero* showed up in 7 of the 9 top-5 lists, mostly because the catalog is small and it sits in the dense high-energy cluster.
@@ -152,3 +158,11 @@ An agent layer now critiques each list for bias and revises it. Its only tools a
 **What surprised me about simple algorithms.** I was surprised how "smart" a few lines of addition can feel. When *Sunrise City* came back for the pop listener and *Library Rain* for the lofi listener, with a list of reasons next to each one, it felt like the system understood them. But it doesn't know anything about music. It's just matching labels and measuring distance between numbers. The reasons are a big part of why it feels personal. Seeing "Genre match (+30)" makes a pick feel justified even when the pick is weak. That made me realize real apps can feel trustworthy for the same reason, while hiding the same biases.
 
 **What I'd try next.** I'd add partial credit for similar labels (`indie pop` ≈ `pop`, `relaxed` ≈ `chill`) and rebalance the weights so the sound of a song can beat its labels. I'd add a diversity rule so the same loud songs don't show up in every list, and an honest "no good matches" message instead of filling the top 5 with 0-point songs. After that, I'd like to try a little collaborative filtering with a few fake users' listening histories, to compare "songs like the ones you like" with "songs people like you like."
+
+### Responsible AI Reflection and AI Collaboration
+
+I used AI as a coding and brainstorming aid, not as the source of truth for results. **Suggestion accepted:** I adopted the suggestion to add adversarial profiles for conflicting preferences, unknown labels, messy casing, out-of-range values, and empty input. These cases exposed behavior that the happy-path profiles did not, and I checked the resulting rankings and safeguards by running the code and tests.
+
+**Suggestion revised/rejected:** I tested a weight-only proposal to reduce genre's influence and increase energy's. It changed some middle ranks but left the conflicting profile's top pick unchanged, and the temporary weights broke tests that define the baseline scoring contract, so I reverted the change. I kept a more constrained alternative in the agent: it can switch to a known scoring strategy when the bias check identifies label-over-sound, and it keeps the revision only when the reliability rule supports it.
+
+The system remains limited by its 18-song hand-labeled catalog, exact label matching, and lack of real listener feedback. Its reliability score is self-assessed from fit, explanation validation, and detected flags; it is not a measure of satisfaction or fairness in a real population. Retrieval is over a small curated knowledge base, and the system does not understand lyrics or learn from listening history.

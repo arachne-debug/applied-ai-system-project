@@ -1,40 +1,22 @@
-# 🎵 Music Recommender Simulation
+# VibeMatch: Music Recommender Simulation
 
 ## Project Summary
 
-In this project you will build and explain a small music recommender system.
+**Original project (Modules 1–3): Music Recommender Simulation.** The original goal was to build a transparent content-based recommender that ranks a small song catalog from a listener's genre, mood, and audio-feature preferences. Its baseline capabilities include scoring songs, explaining score contributions, and comparing recommendations across ordinary and adversarial sample profiles.
 
-Your goal is to:
+VibeMatch extends that baseline with retrieval-grounded explanations, an agentic review loop, bias checks, and reliability metrics. It matters because it makes recommendation choices inspectable: users can see what drove a result and when the system has weak evidence. The system is deterministic and runs locally; it does not call an LLM or require an API key.
 
-- Represent songs and a user "taste profile" as data
-- Design a scoring rule that turns that data into recommendations
-- Evaluate what your system gets right and wrong
-- Reflect on how this mirrors real world AI recommenders
+## Architecture Overview
 
-Replace this paragraph with your own summary of what your version does.
-
----
+See the [Mermaid system diagram](diagrams/system_diagram.mmd). The CLI loads song data and selects a predefined profile, then either sends it directly to the scorer or starts the recommendation agent. The agent ranks songs, retrieves relevant passages from the knowledge base, validates explanation claims, checks for bias, and scores reliability; it can retry with a different scoring mode or diversity setting. The evaluator compares the first and final attempts across profiles, while humans inspect the recommendations and evaluation report. Automated tests exercise the scoring, retrieval, validation, and agent behavior. A saved agent action trace and RAG before/after note are in [ai_interactions.md](ai_interactions.md).
 
 ## How The System Works
 
-Each song includes its genre, mood, energy, tempo, valence, danceability, and acousticness, alongside its title and artist. A user profile supplies preferred genre and mood, target energy, and whether they prefer acoustic music; it can also include targets for tempo, valence, and danceability. The acoustic preference maps to a target acousticness of 1 for acoustic and 0 for non-acoustic.
+Songs in `data/songs.csv` contain labels and audio features, including genre, mood, energy, tempo, valence, danceability, acousticness, popularity, release decade, mood tags, instrumentalness, and speechiness. A listener profile may provide any subset of these preferences.
 
-The scoring plan is out of 100 points when all preferences are supplied:
+The default `balanced` strategy awards 30 points for an exact genre match and 30 for an exact mood match. Mood tags and supplied numeric features contribute additional points; numeric similarity decreases with distance from the requested value and is clamped at zero. Other scoring strategies change the relative weights. Optional diversity re-ranking penalizes repeated artists and genres. Scores are used to sort the catalog and return the requested top `k` songs.
 
-- Exact genre match: 30 points
-- Exact mood match: 30 points
-- Similarity for energy, tempo, valence, danceability, and acousticness: up to 8 points each
-
-Genre and mood matches are exact and case-insensitive. Numeric similarity falls as a song's value moves away from the user's target. Energy, valence, danceability, and acousticness use a 0-1 scale; tempo uses a 160 BPM comparison range. A numeric feature is skipped when the user has not supplied a target for it. Genre and mood together are worth more than all five numeric features combined, keeping those core preferences influential.
-
-The recommender scores each song, sorts by score from highest to lowest, and returns the top requested results with an explanation of the matches. This is an initial weighting plan: feedback such as likes and skips can guide later adjustments, while keeping genre and mood more influential than the numeric features overall.
-
-### Algorithm Recipe
-
-1. Add 30 points for each exact, case-insensitive genre or mood match.
-2. For each numeric preference supplied, calculate similarity as `max(0, 1 - abs(song_value - target_value) / comparison_range)`. Use a comparison range of 1 for 0-1 features and 160 BPM for tempo, then multiply the similarity by 8. Skip numeric features without a target.
-3. Sum the match points to get each song's score (up to 100 when every preference is supplied).
-4. Sort songs by score in descending order and return the top requested songs with an explanation of their matching features.
+The ordinary CLI ranks the selected profile directly. Add `--agent` to run the integrated plan, rank, retrieve, validate, critique, and revise workflow. Use `--evaluate` to compare baseline and agent reliability and recommendation metrics across profiles. Details of the retrieval, guardrails, reliability score, and evaluation are in [Agentic Loop, Grounded Explanations, and Reliability](#agentic-loop-grounded-explanations-and-reliability).
 
 ### Potential Biases
 
@@ -44,51 +26,137 @@ Genre and mood have equal weights, but exact-label matching may still rank a son
 
 ## Getting Started
 
+### Requirements
+
+Python 3.10 or newer. The recommender and knowledge base run locally and need no API key.
+
 ### Setup
 
-1. Create a virtual environment (optional but recommended):
+1. From the project root, create and activate a virtual environment.
 
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate      # Mac or Linux
-   .venv\Scripts\activate         # Windows
-
-2. Install dependencies
+Linux/macOS:
 
 ```bash
-pip install -r requirements.txt
+python3 -m venv .venv
+source .venv/bin/activate
 ```
 
-3. Run the app:
+Windows PowerShell:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+2. Install the project dependencies:
 
 ```bash
-python -m src.main                            # balanced mode, every profile
-python -m src.main --mode energy-focused      # pick a scoring mode
-python -m src.main --mode all --profile lofi  # compare every mode for one profile
+python -m pip install -r requirements.txt
+```
+
+3. Run the baseline recommender, the agent, or the evaluator:
+
+```bash
+python -m src.main                            # baseline ranking, all profiles
+python -m src.main --agent --profile conflicting  # integrated agent and RAG flow
+python -m src.main --evaluate                 # baseline vs agent evaluation
+python -m src.main --mode energy-focused      # choose a scoring strategy
+python -m src.main --mode all --profile lofi  # compare strategies for one profile
 python -m src.main --diverse                  # penalize repeated artists / genres
 python -m src.main --list-modes               # describe the scoring modes
 python -m src.main -k 3                       # change how many songs are shown
 ```
 
-`--profile` matches any part of a profile name, ignoring case.
+`--profile` matches any part of a profile name, ignoring case. Agent runs write a DEBUG log to `logs/recommender.log`; pass `-v` to also show the agent's INFO log in the terminal.
 
-### Running Tests
-
-Run the starter tests with:
+4. Run the test suite:
 
 ```bash
-pytest
+python -m pytest -q
 ```
 
-You can add more tests in `tests/test_recommender.py`.
+The CLI selects among predefined profiles in `src/main.py`; `--profile` matches part of a profile name. The Python recommender and agent APIs can also be called with a preference mapping. Agent runs write a DEBUG log to `logs/recommender.log`; pass `-v` to show the agent's INFO log in the terminal.
 
 ---
 
-## Sample Recommendation Output
+## Sample Interactions
 
-`python -m src.main` runs the recommender for three standard listener profiles and six adversarial / edge-case profiles defined in [`src/main.py`](src/main.py). Each block below is the unedited terminal output (top 5 per profile). 
+These are current CLI runs; profile names select example inputs defined in `src/main.py`.
 
-> **Note:** these blocks were captured before the stretch features were added. The CLI now prints the same results as a table (see [Stretch Features](#stretch-features)), and the "Tempo Bpm" reason is now labeled "Tempo". The songs and scores below are unchanged: in the default `balanced` mode without `--diverse`, the new code returns the same top 5 and the same scores for all nine profiles.
+### Baseline: High-Energy Pop
+
+**Input:** `--profile "High-Energy Pop" -k 1` selects pop, happy, high-energy preferences.
+
+```text
+$ python -m src.main --profile "High-Energy Pop" -k 1
+Sunrise City — Neon Echo | pop / happy | score 97.97
+Genre +30; mood +30; energy +7.8; tempo +7.7; valence +7.7;
+danceability +7.5; acousticness +7.4
+```
+
+### Agent: Conflicting Preferences
+
+**Input:** `--profile conflicting` selects classical/melancholic labels alongside energy 0.95 and tempo 160.
+
+```text
+$ python -m src.main --agent --profile conflicting
+Critique: label_over_sound; trying switch_mode:energy-focused
+Accepted revision: reliability 0.56 -> 0.73
+Final #1: Iron Horizon | reliability 0.73 (medium)
+All 5 grounded explanations passed validation.
+```
+
+### Guardrail: Unknown Labels
+
+**Input:** `--profile "Unknown Labels"` requests k-pop, sad, and energy 0.9, but the catalog has no k-pop or sad labels.
+
+```text
+$ python -m src.main --agent --profile "Unknown Labels"
+Warnings: genre 'k-pop' and mood 'sad' are not in the catalog
+Result: recommendations use the matching energy preference only
+Reliability: 0.00 (low); weak_matches and unknown_label flags reported
+```
+
+## Design Decisions
+
+- **Deterministic scoring:** fixed weights and explicit score breakdowns make rankings repeatable and easy to debug, at the cost of not learning from listening history.
+- **Local retrieval and templates:** curated knowledge-base passages provide context for explanations. Templated text is less flexible than an LLM, but claims can be checked against score math and source citations.
+- **Constrained agent actions:** the agent can switch among known scoring modes or enable diversity; it keeps a revision only when reliability improves or the targeted issue is resolved within a small tolerance.
+- **Small, inspectable scope:** an 18-song catalog and hand-written profiles make experiments easy to understand, but do not represent real-world music diversity or user preferences.
+- **Retrieval improvement:** genre retrieval is restricted to the recommended song's own genre, then the explanation validator checks that citation. Earlier shared-topic retrieval could cite the hip-hop passage for Gym Hero (a pop song) because both documents mentioned speechiness; the current behavior cites `genre-pop` instead. `tests/test_agent.py` covers this case.
+
+## Testing Summary
+
+`python -m pytest -q` passes 46 tests. Coverage includes scoring and ranking, data parsing, retrieval, explanation citations and validation, bias detection, reliability calculations, agent revisions, and error handling. The current CLI examples also confirm a clear baseline match, an accepted agent revision, and low-confidence behavior for unknown labels.
+
+Manual spot-checks below compare current CLI results with the stated profile intent; they are illustrative, not a user study.
+
+| Test input | Evaluation criteria | Result |
+|---|---|---|
+| High-Energy Pop: pop, happy, energy 0.85 | Top pick should match the requested labels and its score reasons should support the ranking. | Pass: Sunrise City is #1 at 97.97 with both label matches and close audio-feature scores. |
+| Conflicting: classical, melancholic, energy 0.95 | Agent should detect when labels conflict with the requested sound and only keep a justified revision. | Pass with caveat: detected `label_over_sound`, switched to energy-focused, and selected Iron Horizon; reliability rose from 0.56 to 0.73. |
+| Unknown Labels: k-pop, sad, energy 0.9 | Do not imply unsupported labels matched; signal weak evidence. | Guardrail pass, recommendation quality fail: warns that both labels are absent and reports 0.00 reliability, but still fills the list using energy matches. |
+
+One thing that did not work as a fix was a temporary weight-only change: it rearranged some middle ranks but left the conflicting profile's top pick unchanged, and the changed weights invalidated baseline expectation tests. I reverted that experiment. In this environment the bare `pytest` command also failed to import the local `src` package; `python -m pytest -q` works reliably. Passing tests establish implementation behavior, not that listeners will like the recommendations.
+
+## Reflection
+
+This project taught me that a recommender can follow its scoring rules perfectly and still produce a result that conflicts with the user's intent. Edge-case tests exposed assumptions in the weights, while evaluation showed the difference between a correct implementation and a useful recommendation. The system's responsible-AI collaboration reflection and limitations are documented in the [model card](model_card.md).
+
+## Portfolio
+
+**Code:** [VibeMatch on GitHub](https://github.com/arachne-debug/applied-ai-system-project)
+
+**What this project says about me as an AI engineer:** I value inspectable systems and test claims against actual behavior. I look beyond whether an algorithm runs to ask whose preferences it serves, how it fails, and whether a proposed fix improves the whole system.
+
+**Presentation:** [Six-minute walkthrough outline](presentation_outline.md)
+
+## Baseline Output Archive
+
+The detailed tables below preserve the original baseline CLI examples. They were captured before advanced profiles and the current table formatting; their balanced-mode scores remain useful for comparison with the current examples above.
+
+<details>
+<summary>Show the original baseline recommendation tables</summary>
 
 ### Standard profiles
 
@@ -465,6 +533,8 @@ These profiles were designed to try to "trick" the scoring logic:
 ============================================================
 ```
 
+</details>
+
 ---
 
 ## Stretch Features
@@ -712,28 +782,11 @@ Fixing one listener's problem can shift the fairness of the whole system in the 
 
 ## Limitations and Risks
 
-Summarize some limitations of your recommender.
-
-Examples:
-
-- It only works on a tiny catalog
-- It does not understand lyrics or language
-- It might over favor one genre or mood
-
-You will go deeper on this in your model card.
-
----
+The catalog contains only 18 hand-labeled songs, with many genres represented by one track. Genre and mood matches are exact, the CLI profiles are predefined, and the system has no lyrics, listening history, or feedback from real listeners. Reliability measures agreement with the recommender's own rules, not whether a person will enjoy a song. The [model card](model_card.md) describes the intended use, limitations, and responsible-AI reflection in more detail.
 
 ## Reflection
 
-Read and complete `model_card.md`:
-
-[**Model Card**](model_card.md)
-
-Write 1 to 2 paragraphs here about what you learned:
-
-- about how recommenders turn data into predictions
-- about where bias or unfairness could show up in systems like this
+Building this system showed me how much a recommendation depends on the data and scoring rules chosen by its designer. Testing edge cases and comparing results helped separate “the code runs” from “the output is useful”; in particular, a mathematically valid label match can still miss a listener's intent. The system is a small, explainable experiment, not evidence that these rankings generalize to real listeners.
 
 
 

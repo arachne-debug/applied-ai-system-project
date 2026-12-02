@@ -138,4 +138,21 @@ The AI also suggested:
 - Checked every explanation in every attempt for every profile: all of them pass validation and cite 2 relevant passages.
 - Confirmed that the validator catches tampering: an inflated "+50" claim, a made-up citation, and a wrong-genre citation are all caught (see the tests).
 - Reported the trade-offs honestly instead of only the gains: exposure Gini got worse (0.37 → 0.40) and label hit rate dropped (0.52 → 0.45).
-- *(Add your own observations here.)*
+- **Reproducible agent trace:** ran `python -m src.main --agent --profile conflicting`. The profile requested classical/melancholic labels with energy 0.95 and tempo 160. The agent flagged `label_over_sound`, switched to `energy-focused`, accepted the revision, and raised reliability from 0.56 to 0.73. The final top pick was *Iron Horizon* and all five explanations passed validation.
+
+### Saved Runtime Trace (SF8)
+
+This is the agent's observable action trace from the command above, not hidden model reasoning. Re-run the command from the project root to reproduce it.
+
+```text
+act: iteration 1: ranking with balanced
+observe: balanced: reliability 0.56 (medium); 5/5 explanations valid; flags: label_over_sound
+revise: trying switch_mode:energy-focused because #1 Winter Cathedral fits the requested sound at 23%, while another song fits it at 97%
+act: iteration 2: ranking with energy-focused
+observe: energy-focused: reliability 0.73 (medium); 5/5 explanations valid; flags: popularity_skew
+accept: kept energy-focused: reliability 0.56 -> 0.73, label_over_sound resolved
+stop: no untried fixes left
+final: energy-focused, reliability 0.73 (medium)
+```
+
+**RAG improvement evidence:** shared-topic matching once cited the hip-hop genre passage for *Gym Hero* because both passages mentioned speechiness. Genre retrieval is now constrained to the song's own genre, and validation rejects mismatched genre citations; the current explanation cites `[genre-pop]`. See `test_explanation_cites_the_songs_own_genre` and the validation tests in `tests/test_agent.py`.

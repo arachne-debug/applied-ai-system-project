@@ -1,0 +1,49 @@
+flowchart TD
+    Human["Human: choose profile and options; inspect results"]
+    CLI["CLI: src/main.py"]
+    Preferences["Selected profile + mode"]
+    Songs[("data/songs.csv")]
+    Catalog["Loaded song catalog"]
+    Knowledge[("data/knowledge_base.json")]
+    Ranker["rank_songs: score + rank"]
+    Baseline["Baseline recommendations"]
+
+    Human -->|"--profile, --mode, --agent, --evaluate"| CLI
+    CLI --> Preferences
+    CLI --> Catalog
+    Songs --> Catalog
+    CLI -->|"default mode"| Ranker
+    Preferences --> Ranker
+    Catalog --> Ranker
+    Ranker --> Baseline
+    Baseline -->|"display list + reasons"| Human
+
+    CLI -->|"--agent or --evaluate"| Agent["RecommendationAgent: sanitize + plan"]
+    Preferences --> Agent
+    Catalog --> Agent
+    Agent --> Ranker
+    Ranker --> Candidate["Ranked candidate list"]
+    Candidate --> Explain["Retrieve passages + build cited explanations"]
+    Knowledge --> Explain
+    Candidate --> Validate["Check explanation claims + citations"]
+    Explain --> Validate
+    Candidate --> Bias["Detect ranking bias"]
+    Validate --> Reliability["Score reliability"]
+    Bias --> Reliability
+    Candidate --> Reliability
+    Reliability --> Critique["Critique: accept, reject, or propose fix"]
+    Critique -->|"fix within iteration budget: rerank"| Ranker
+    Critique -->|"stop: final recommendations"| Final["Final list + fit, flags, explanations, metrics"]
+    Final -->|"--agent: display"| Human
+    Agent --> Logs[("logs/recommender.log")]
+
+    CLI -->|"--evaluate"| Evaluator["Compare initial and final results across profiles"]
+    Candidate --> Evaluator
+    Final --> Evaluator
+    Evaluator -->|"metrics report"| Human
+
+    Human -->|"run python -m pytest -q"| Tests["Automated tests"]
+    Tests -.->|"exercise scoring, retrieval, validation, agent, reliability"| Ranker
+    Tests -.-> Validate
+    Tests -.-> Agent
+    Tests -->|"pass / fail"| Human
